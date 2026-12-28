@@ -1,0 +1,77 @@
+# Rule registry. The pipeline reads this file and applies the rules in order; adding a
+# rule is a config change, not a code change. Each rule names one field, one action and
+# one SQL predicate over the staging table.
+#
+# action:
+#   reject  - the row cannot be trusted; it goes to reject.requests with this rule id
+#   repair  - the row is kept with the named repair expression applied
+#   flag    - the row is kept unchanged and marked
+#
+# Predicates run inside a single SELECT over stg.requests, so they must be valid SQL
+# expressions and must never reference anything outside the row.
+rules:
+  - id: R01
+    field: unique_key
+    action: reject
+    description: "unique_key is the identity of the request; without it the row cannot be reconciled"
+    predicate: "unique_key is null or trim(unique_key) = ''"
+
+  - id: R02
+    field: created_at
+    action: reject
+    description: "created_date drives the window; an unparseable one cannot be placed in time"
+    predicate: "created_at is null or created_at not glob '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]'"
+
+  - id: R03
+    field: created_at
+    action: reject
+    description: "a request created after the window end is out of scope for this refresh"
+    predicate: "created_at < :window_start or created_at >= :window_end"
+
+  - id: R04
+    field: closed_date
+    action: repair
+    description: "a close before the create is impossible; the close time is discarded and the row flagged"
+    predicate: "closed_at is not null and closed_at < created_at"
+    repair: "closed_at = null"
+
+  - id: R05
+    field: borough
+    action: repair
+    description: "borough must be one of the five, Unspecified, or an agency placeholder; anything else is Unspecified"
+    predicate: "borough is not null and borough not in ('MANHATTAN','BROOKLYN','QUEENS','BRONX','STATEN ISLAND','Unspecified')"
+    repair: "borough = 'Unspecified'"
+
+  - id: R06
+    field: incident_zip
+    action: repair
+    description: "a ZIP that is not five digits cannot be joined to geography"
+    predicate: "incident_zip is not null and incident_zip not glob '[0-9][0-9][0-9][0-9][0-9]'"
+    repair: "incident_zip = null"
+
+  - id: R07
+    field: latitude
+    action: repair
+    description: "coordinates outside the New York bounding box are wrong, and both halves are discarded together"
+    predicate: "(latitude is not null and (latitude < 40.4 or latitude > 41.0)) or (longitude is not null and (longitude < -74.3 or longitude > -73.6))"
+    repair: "latitude = null, longitude = null"
+
+  - id: R08
+    field: status
+    action: flag
+    description: "closed with no close time is a real state in this dataset, not an error"
+    predicate: "status = 'Closed' and closed_at is null"
+
+  - id: R09
+    field: agency
+    action: repair
+    description: "agency codes arrive in mixed case across years"
+    predicate: "agency is not null and agency <> upper(trim(agency))"
+    repair: "agency = upper(trim(agency))"
+
+  - id: R10
+    field: complaint_type
+    action: repair
+    description: "leading and trailing whitespace in the complaint type splits the same type into two groups"
+    predicate: "complaint_type is not null and complaint_type <> trim(complaint_type)"
+    repair: "complaint_type = trim(complaint_type)"

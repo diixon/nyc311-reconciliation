@@ -1,0 +1,7 @@
+data/*.sqlite
+data/*.sqlite-wal
+data/*.sqlite-shm
+data/*.lock
+reports/*.xlsx
+__pycache__/
+.pytest_cache/

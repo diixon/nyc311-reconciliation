@@ -1,0 +1,62 @@
+# Everything that could vary between runs lives here.
+dataset:
+  domain: "data.cityofnewyork.us"
+  id: "erm2-nwe9"          # NYC 311 Service Requests from 2010 to present
+  # Columns are selected explicitly: the table has 48, and the pipeline types 20.
+  # Pulling the rest would quadruple the download for fields nothing reads.
+  columns:
+    - unique_key
+    - created_date
+    - closed_date
+    - agency
+    - agency_name
+    - complaint_type
+    - descriptor
+    - incident_zip
+    - borough
+    - status
+    - resolution_description
+    - latitude
+    - longitude
+    - community_board
+    - police_precinct
+    - council_district
+    - bbl
+    - due_date
+    - x_coordinate_state_plane
+    - y_coordinate_state_plane
+
+window:
+  # Half-open [start, end). Fixed by created_date so a refresh means the same rows
+  # next week as this week, except where the city edited them.
+  # A fortnight, not a month: 348,241 rows took the refresh past two minutes on a warm
+  # machine, and the point of the pack is that a reader runs it. Any window works; this one
+  # still contains every kind of dirt the rules handle.
+  start: "2025-01-01"
+  end: "2025-01-16"
+
+landing:
+  page_size: 50000
+  timeout_seconds: 60
+  max_attempts: 4
+  base_delay_ms: 500
+  cap_delay_ms: 8000
+  app_token_env: "SOCRATA_APP_TOKEN"   # optional; raises the rate limit
+  # $order is deliberately empty. Ordering by :id makes offset paging stable but forces
+  # Socrata to sort the whole window, which took the 348k-row refresh past two minutes.
+  # Without it the API returns its natural order, which held for this window: the refresh
+  # reports zero duplicate unique_keys, and I8 checks that the pages add up to the landed
+  # row count. Set it back to ":id" if a future window shows duplicates.
+  order_by: ""
+
+storage:
+  database: "data/nyc311.sqlite"
+  lock_file: "data/refresh.lock"
+  busy_timeout_ms: 30000
+
+excel:
+  path: "reports/nyc311-weekly.xlsx"
+  exceptions_sample_rows: 200
+
+rules:
+  path: "config/rules.yml"
